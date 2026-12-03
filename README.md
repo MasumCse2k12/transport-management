@@ -12,7 +12,7 @@ A pickup and truck rental booking platform for **Ayon Transport** (Maliat Bazar,
 | Data | PostgreSQL 17 · Redis 8 |
 
 📐 **Architecture, DB design and system design:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-🚀 **CI/CD with Jenkins (secrets, ports, firewall, rollback):** [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
+🚀 **CI/CD with Jenkins on the same server (secret file, ports, firewall, rollback):** [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
 
 ## Configuration: `ayon_transport.env`
 

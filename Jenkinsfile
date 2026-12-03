@@ -1,14 +1,16 @@
 // =====================================================================================
-// Ayon Transport — CI/CD pipeline
-//   Checkout → Backend tests → Build images (parallel) → Push to GHCR → Deploy over SSH
+// Ayon Transport — CI/CD pipeline (Jenkins runs on the SAME server as the app)
+//   Checkout → Backend tests → Build images (parallel) → Deploy locally
 //
-// Jenkins credentials (Manage Jenkins → Credentials → System → Global):
-//   ayon-transport-env   Secret file             your ayon_transport.env (all app config + secrets)
-//   ayon-deploy-ssh      SSH Username w/ key     user + private key Jenkins uses to log in to the server
-//   ghcr-credentials     Username with password  GitHub user + PAT (write:packages, read:packages)
+// No image registry and no SSH: images are built into the server's local Docker and
+// started from there with docker compose.
 //
-// Required plugins: Pipeline, Git, GitHub, Credentials Binding, Timestamper.
-// Jenkins agent needs: docker, ssh, scp, bash. See docs/DEPLOYMENT.md.
+// Jenkins credential (Manage Jenkins → Credentials → System → Global):
+//   ayon-transport-env   Secret file   your ayon_transport.env (all app config + secrets)
+//
+// One-time server setup (see docs/DEPLOYMENT.md):
+//   sudo usermod -aG docker jenkins && sudo systemctl restart jenkins
+//   sudo mkdir -p /opt/ayon-transport && sudo chown jenkins:jenkins /opt/ayon-transport
 // =====================================================================================
 pipeline {
   agent any
@@ -21,33 +23,28 @@ pipeline {
   }
 
   triggers {
-    githubPush()   // GitHub webhook → http(s)://<jenkins>/github-webhook/
+    githubPush()   // optional GitHub webhook → http(s)://<jenkins>/github-webhook/
   }
 
   parameters {
-    booleanParam(name: 'DEPLOY', defaultValue: true, description: 'Push images and deploy to the server')
-    string(name: 'APP_DIR', defaultValue: '/opt/ayon-transport', description: 'Install directory on the server')
+    booleanParam(name: 'DEPLOY', defaultValue: true, description: 'Deploy after a successful build')
+    string(name: 'APP_DIR', defaultValue: '/opt/ayon-transport', description: 'Where the running app keeps its compose file and .env')
   }
 
   stages {
     stage('Checkout') {
       steps {
         checkout scm
-        // Non-secret values needed for building come from the same env file
+        // Frontend build values come from the same env file
         withCredentials([file(credentialsId: 'ayon-transport-env', variable: 'APP_ENV_FILE')]) {
           script {
             def get = { key -> sh(script: "bash deploy/envget.sh ${key} \"\$APP_ENV_FILE\"", returnStdout: true).trim() }
-
-            env.REGISTRY = get('REGISTRY').toLowerCase()          // GHCR requires lowercase
-            if (!env.REGISTRY) { error('REGISTRY is missing in the ayon-transport-env file') }
             env.VITE_API_BASE_URL      = get('VITE_API_BASE_URL')
             env.VITE_BUSINESS_WHATSAPP = get('VITE_BUSINESS_WHATSAPP') ?: '01949308449'
             env.VITE_BUSINESS_BKASH    = get('VITE_BUSINESS_BKASH') ?: '01730038838'
 
             def sha = sh(script: 'git rev-parse --short=7 HEAD', returnStdout: true).trim()
-            env.IMAGE_TAG      = "${env.BUILD_NUMBER}-${sha}"
-            env.BACKEND_IMAGE  = "${env.REGISTRY}/ayon-backend"
-            env.FRONTEND_IMAGE = "${env.REGISTRY}/ayon-frontend"
+            env.IMAGE_TAG = "${env.BUILD_NUMBER}-${sha}"
             currentBuild.displayName = "#${env.BUILD_NUMBER} ${sha}"
           }
         }
@@ -56,7 +53,7 @@ pipeline {
 
     stage('Backend tests') {
       steps {
-        // `gradle test` inside the Dockerfile's "test" stage: no JDK needed on the agent
+        // `gradle test` inside the Dockerfile's "test" stage: no JDK needed on the server
         sh 'docker build --target test -t ayon-backend-test:${IMAGE_TAG} backend'
       }
     }
@@ -65,37 +62,20 @@ pipeline {
       parallel {
         stage('Backend image') {
           steps {
-            sh 'docker build --target runtime -t ${BACKEND_IMAGE}:${IMAGE_TAG} -t ${BACKEND_IMAGE}:latest backend'
+            sh 'docker build --target runtime -t ayon-backend:${IMAGE_TAG} backend'
           }
         }
         stage('Frontend image') {
           steps {
-            // VITE_* values from the env file are baked into the bundle; the build also type-checks (tsc)
+            // VITE_* values are baked into the bundle; the build also type-checks (tsc)
             sh '''
               docker build \
                 --build-arg VITE_API_BASE_URL="${VITE_API_BASE_URL:-}" \
                 --build-arg VITE_BUSINESS_WHATSAPP="${VITE_BUSINESS_WHATSAPP}" \
                 --build-arg VITE_BUSINESS_BKASH="${VITE_BUSINESS_BKASH}" \
-                -t ${FRONTEND_IMAGE}:${IMAGE_TAG} -t ${FRONTEND_IMAGE}:latest frontend
+                -t ayon-frontend:${IMAGE_TAG} frontend
             '''
           }
-        }
-      }
-    }
-
-    stage('Push images') {
-      when { allOf { expression { params.DEPLOY }; anyOf { branch 'main'; expression { env.BRANCH_NAME == null } } } }
-      steps {
-        withCredentials([usernamePassword(credentialsId: 'ghcr-credentials',
-                                          usernameVariable: 'REG_USER', passwordVariable: 'REG_PASS')]) {
-          sh '''
-            set -eu
-            echo "$REG_PASS" | docker login "${REGISTRY%%/*}" -u "$REG_USER" --password-stdin
-            for img in "$BACKEND_IMAGE" "$FRONTEND_IMAGE"; do
-              docker push "$img:$IMAGE_TAG"
-              docker push "$img:latest"
-            done
-          '''
         }
       }
     }
@@ -103,11 +83,7 @@ pipeline {
     stage('Deploy') {
       when { allOf { expression { params.DEPLOY }; anyOf { branch 'main'; expression { env.BRANCH_NAME == null } } } }
       steps {
-        withCredentials([
-          file(credentialsId: 'ayon-transport-env', variable: 'APP_ENV_FILE'),
-          sshUserPrivateKey(credentialsId: 'ayon-deploy-ssh', keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER'),
-          usernamePassword(credentialsId: 'ghcr-credentials', usernameVariable: 'REG_USER', passwordVariable: 'REG_PASS')
-        ]) {
+        withCredentials([file(credentialsId: 'ayon-transport-env', variable: 'APP_ENV_FILE')]) {
           // Single-quoted Groovy string: values are expanded by the shell only. The env file is never printed.
           sh '''
             set -eu
@@ -120,27 +96,19 @@ pipeline {
             JWT=$(get JWT_SECRET)
             [ ${#JWT} -ge 32 ] || { echo "JWT_SECRET must be at least 32 characters"; exit 1; }
 
-            # SSH target: DEPLOY_HOST if set, otherwise SERVER_IP
-            DEPLOY_HOST=$(get DEPLOY_HOST); [ -n "$DEPLOY_HOST" ] || DEPLOY_HOST=$(get SERVER_IP)
-            [ -n "$DEPLOY_HOST" ] || { echo "Set DEPLOY_HOST or SERVER_IP in the env file"; exit 1; }
-
-            SSH_OPTS="-i $SSH_KEY -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$WORKSPACE/.known_hosts"
-            TARGET="$SSH_USER@$DEPLOY_HOST"
-
-            ssh $SSH_OPTS "$TARGET" "mkdir -p '$APP_DIR'"
-            scp $SSH_OPTS docker-compose.prod.yml deploy/deploy.sh "$TARGET:$APP_DIR/"
-
-            # --- install the env file as $APP_DIR/.env (mode 600), pinning this build's image tag ---
+            # --- install compose file, deploy script and .env (mode 600) into APP_DIR ---
+            [ -w "$APP_DIR" ] || { echo "$APP_DIR is not writable by $(whoami). Run: sudo mkdir -p $APP_DIR && sudo chown $(whoami):$(whoami) $APP_DIR"; exit 1; }
+            install -m 644 docker-compose.prod.yml "$APP_DIR/docker-compose.prod.yml"
+            install -m 755 deploy/deploy.sh "$APP_DIR/deploy.sh"
+            umask 077
             {
-              tr -d '\\r' < "$APP_ENV_FILE" | grep -vE '^(REGISTRY|IMAGE_TAG)='
-              printf "\\nREGISTRY='%s'\\nIMAGE_TAG='%s'\\n" "$REGISTRY" "$IMAGE_TAG"
-            } | ssh $SSH_OPTS "$TARGET" "umask 077 && cat > '$APP_DIR/.env'"
+              tr -d '\\r' < "$APP_ENV_FILE" | grep -vE '^IMAGE_TAG='
+              printf "\\nIMAGE_TAG='%s'\\n" "$IMAGE_TAG"
+            } > "$APP_DIR/.env.tmp"
+            mv "$APP_DIR/.env.tmp" "$APP_DIR/.env"
 
-            # --- registry login on the server so it can pull private images ---
-            echo "$REG_PASS" | ssh $SSH_OPTS "$TARGET" "docker login '${REGISTRY%%/*}' -u '$REG_USER' --password-stdin" >/dev/null
-
-            # --- pull, up, firewall, health check, rollback ---
-            ssh $SSH_OPTS "$TARGET" "bash '$APP_DIR/deploy.sh'"
+            # --- start the new images (health check + automatic rollback inside) ---
+            bash "$APP_DIR/deploy.sh"
           '''
         }
       }
@@ -150,7 +118,6 @@ pipeline {
   post {
     always {
       sh '''
-        [ -n "${REGISTRY:-}" ] && docker logout "${REGISTRY%%/*}" >/dev/null 2>&1 || true
         docker image rm -f "ayon-backend-test:${IMAGE_TAG:-none}" >/dev/null 2>&1 || true
         docker image prune -f >/dev/null 2>&1 || true
       '''

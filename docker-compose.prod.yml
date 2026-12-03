@@ -1,12 +1,13 @@
-# Production (Jenkins → deploy/deploy.sh). Backend + frontend only; PostgreSQL and Redis are
-# already installed on the server. Values come from the .env that Jenkins writes on the server.
+# Production (Jenkins on the same server → deploy/deploy.sh). Backend + frontend only; PostgreSQL
+# and Redis are already installed on the server. Images are built locally by Jenkins (no registry).
+# Values come from the .env Jenkins installs in APP_DIR (from the ayon-transport-env secret file).
 # Host network: containers reach the server's Postgres/Redis on localhost, and listen directly
 # on FRONTEND_PORT / BACKEND_PORT of the server.
 name: ayon-transport
 
 services:
   backend:
-    image: ${REGISTRY:?REGISTRY missing}/ayon-backend:${IMAGE_TAG:?IMAGE_TAG missing}
+    image: ayon-backend:${IMAGE_TAG:?IMAGE_TAG missing}
     network_mode: host
     restart: unless-stopped
     environment:
@@ -35,7 +36,7 @@ services:
       JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--Duser.timezone=UTC}
 
   frontend:
-    image: ${REGISTRY}/ayon-frontend:${IMAGE_TAG}
+    image: ayon-frontend:${IMAGE_TAG}
     network_mode: host
     restart: unless-stopped
     environment:

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Runs ON THE SERVER (copied there by Jenkins). Expects ./.env and ./docker-compose.prod.yml next to it.
-# Pulls the new images, starts the stack, opens firewall ports, health-checks, and rolls back on failure.
+# Runs ON THE SERVER (installed into APP_DIR by Jenkins). Expects ./.env and ./docker-compose.prod.yml next to it.
+# Starts the locally built images, opens firewall ports, health-checks, rolls back on failure,
+# and removes old images (keeps the current and the previous good version).
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -18,7 +19,9 @@ for svc in "PostgreSQL ${DB_HOST:-localhost} ${DB_PORT:-5432}" "Redis ${REDIS_HO
     echo "!! $1 is not reachable at $2:$3 — is it installed and running?"; exit 1
   fi
 done
-$COMPOSE pull
+for img in ayon-backend ayon-frontend; do
+  docker image inspect "$img:$IMAGE_TAG" >/dev/null 2>&1 || { echo "!! Image $img:$IMAGE_TAG not found (build it first)"; exit 1; }
+done
 $COMPOSE up -d --remove-orphans
 
 # ---------- open ports to the outside network ----------
@@ -47,7 +50,13 @@ for _ in $(seq 1 60); do
   sleep 3
 done
 if $healthy && curl -fsS -o /dev/null "http://127.0.0.1:${FRONTEND_PORT}/"; then
+  prev=$(cat .last_successful_tag 2>/dev/null || true)
   echo "${IMAGE_TAG}" > .last_successful_tag
+  # Keep only the current and the previous good images (needed for rollback)
+  for img in ayon-backend ayon-frontend; do
+    docker image ls "$img" --format '{{.Tag}}' | grep -vxF -e "$IMAGE_TAG" -e "${prev:-none}" \
+      | xargs -r -I{} docker image rm "$img:{}" >/dev/null 2>&1 || true
+  done
   docker image prune -f >/dev/null
   echo "==> Deploy OK: frontend :${FRONTEND_PORT}, backend :${BACKEND_PORT}"
   exit 0
