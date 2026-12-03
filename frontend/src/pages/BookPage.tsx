@@ -6,6 +6,8 @@ import { api, ApiError } from '../lib/api'
 import { useI18n } from '../lib/i18n'
 import { defaultPickupInput, localInputToIso, taka } from '../lib/format'
 import { useDebounced } from '../lib/useDebounced'
+import { useCustomer } from '../lib/customer'
+import PhoneVerify from '../components/PhoneVerify'
 import { VEHICLE_TYPES, type BookingCreated, type FareBreakdown, type PricingRule, type VehicleType } from '../lib/types'
 import { Button, Card, ErrorBox, Field, Input, Select, Textarea } from '../components/ui'
 
@@ -15,12 +17,13 @@ export default function BookPage() {
   const initialType = (params.get('type') as VehicleType) ?? 'MINI_PICKUP'
 
   const [form, setForm] = useState({
-    customerName: '', phone: '', vehicleType: VEHICLE_TYPES.includes(initialType) ? initialType : 'MINI_PICKUP',
+    customerName: '', vehicleType: VEHICLE_TYPES.includes(initialType) ? initialType : 'MINI_PICKUP',
     pickupAddress: '', dropAddress: '', goodsDescription: '', scheduledAt: defaultPickupInput(),
     estimatedKm: '10', labourCount: '0', note: '',
   })
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value })
 
+  const { session } = useCustomer()
   const pricing = useQuery({ queryKey: ['pricing'], queryFn: () => api.get<PricingRule[]>('/api/public/pricing') })
 
   // Live fare estimate (debounced so typing the distance doesn't spam the API)
@@ -32,7 +35,7 @@ export default function BookPage() {
   })
 
   const create = useMutation({
-    mutationFn: () => api.post<BookingCreated>('/api/public/bookings', {
+    mutationFn: () => api.post<BookingCreated>('/api/customer/bookings', {
       ...form,
       scheduledAt: localInputToIso(form.scheduledAt),
       estimatedKm: Number(form.estimatedKm),
@@ -51,13 +54,11 @@ export default function BookPage() {
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
       <h1 className="mb-6 text-2xl font-bold text-brand-700 sm:text-3xl">{t('bookTitle')}</h1>
+      <div className="mb-6 lg:max-w-[calc(100%-364px)]"><PhoneVerify /></div>
       <form onSubmit={submit} className="grid gap-6 lg:grid-cols-[1fr_340px]">
         <Card className="grid gap-4 sm:grid-cols-2">
-          <Field label={t('yourName')} error={fe.customerName}>
+          <Field label={t('yourName')} error={fe.customerName} className="sm:col-span-2">
             <Input required value={form.customerName} onChange={set('customerName')} autoComplete="name" />
-          </Field>
-          <Field label={t('phone')} error={fe.phone}>
-            <Input required inputMode="numeric" pattern="01[3-9][0-9]{8}" placeholder="01XXXXXXXXX" value={form.phone} onChange={set('phone')} autoComplete="tel" />
           </Field>
           <Field label={t('vehicleType')} className="sm:col-span-2">
             <Select value={form.vehicleType} onChange={set('vehicleType')}>
@@ -109,7 +110,8 @@ export default function BookPage() {
             ) : <div className="text-slate-400">—</div>}
             <p className="text-xs text-slate-500">{t('fareNote')}</p>
             <ErrorBox error={create.error} />
-            <Button type="submit" variant="accent" className="w-full text-lg" loading={create.isPending}>
+            {!session && <p className="text-sm font-medium text-amber-700">{t('verifyDesc')}</p>}
+            <Button type="submit" variant="accent" className="w-full text-lg" loading={create.isPending} disabled={!session}>
               {create.isPending ? t('submitting') : t('submit')}
             </Button>
           </Card>

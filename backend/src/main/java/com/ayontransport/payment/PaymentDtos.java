@@ -12,7 +12,6 @@ public final class PaymentDtos {
     /** Customer submits a bKash/Nagad "Send Money" TrxID for the owner to verify. */
     public record SubmitMobilePaymentRequest(
             @NotBlank String bookingCode,
-            @NotBlank @Pattern(regexp = Validation.BD_PHONE, message = Validation.BD_PHONE_MSG) String phone,
             @NotNull Payment.Method method,
             @NotNull @Positive @Digits(integer = 8, fraction = 2) BigDecimal amount,
             @NotBlank @Pattern(regexp = "^[A-Za-z0-9]{8,20}$", message = "Invalid transaction ID") String transactionId,

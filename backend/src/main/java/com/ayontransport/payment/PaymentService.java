@@ -33,10 +33,10 @@ public class PaymentService {
     }
 
     @Transactional
-    public PaymentResponse submitMobile(SubmitMobilePaymentRequest req) {
+    public PaymentResponse submitMobile(SubmitMobilePaymentRequest req, String phone) {
         if (req.method() == Payment.Method.CASH) throw new AppException.BadRequest("Use bKash or Nagad");
         var booking = bookings.findByBookingCode(req.bookingCode().trim().toUpperCase())
-                .filter(b -> b.getCustomer().getPhone().equals(req.phone()))
+                .filter(b -> b.getCustomer().getPhone().equals(phone))
                 .orElseThrow(() -> new AppException.NotFound("Booking", req.bookingCode()));
         if (booking.getStatus() == BookingStatus.CANCELLED) throw new AppException.Conflict("Booking is cancelled");
         // duplicate TrxIDs are rejected by the partial unique index uq_payments_method_trx

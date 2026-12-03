@@ -4,7 +4,7 @@ ayon_transport.env
 .env
 .env.*
 # keep the documented template
-!deploy/.env.example
+!ayon_transport.env.example
 
 # ---------- Deploy runtime state ----------
 .last_successful_tag

@@ -23,6 +23,9 @@ public interface BookingRepository extends JpaRepository<Booking, Long>, JpaSpec
 
     boolean existsByBookingCode(String bookingCode);
 
+    @EntityGraph(attributePaths = {"customer", "vehicle"})
+    List<Booking> findTop20ByCustomerPhoneOrderByScheduledAtDesc(String phone);
+
     /** Fast pre-check; the DB exclusion constraint `no_vehicle_overlap` is the real guarantee. */
     @Query("""
             select count(b) > 0 from Booking b

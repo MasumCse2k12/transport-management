@@ -25,7 +25,7 @@ JWT, admin login, business numbers, and frontend `VITE_*` build values. It is **
 | Backend (local) | `set -a; . ../ayon_transport.env; set +a; ./gradlew bootRun` |
 | Frontend (local) | automatic: `vite.config.ts` loads `../ayon_transport.env` |
 | Frontend (Docker) | `VITE_*` → build args (baked into the bundle); `BACKEND_UPSTREAM` → nginx at runtime |
-| Production (Jenkins) | secrets come from Jenkins credentials; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) |
+| Production (Jenkins) | uploaded as the **Secret file** credential `ayon-transport-env`; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) |
 
 PostgreSQL and Redis are **your own installations** (no containers for them). Docker runs only the backend and frontend
 on the host network, so they reach Postgres/Redis via `DB_HOST`/`REDIS_HOST` (`localhost`).
@@ -65,9 +65,9 @@ ayon-transport/
 ├── backend/            Spring Boot API (feature modules: booking, vehicle, driver, pricing, payment, ...)
 │   └── src/main/resources/db/migration/   Flyway SQL (schema + seed)
 ├── frontend/           React SPA (public site + /admin), nginx template for production
-├── deploy/             deploy.sh (server), sql/create_database.sql, .env.example
+├── deploy/             deploy.sh (server), envget.sh, sql/create_database.sql
 ├── docs/               ARCHITECTURE.md, DEPLOYMENT.md
-├── ayon_transport.env  all runtime config (git-ignored)
+├── ayon_transport.env  all runtime config (git-ignored) · ayon_transport.env.example = template
 ├── docker-compose.yml  backend + frontend (local)  ·  docker-compose.prod.yml  Jenkins deploys
 └── Jenkinsfile
 ```

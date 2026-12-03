@@ -1,3 +1,5 @@
+import { customerStore } from './customer'
+
 const TOKEN_KEY = 'ayon.token'
 /** From ayon_transport.env (VITE_API_BASE_URL). Empty → same origin. */
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
@@ -22,12 +24,17 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   const token = tokenStore.get()
   if (token && path.startsWith('/api/admin')) headers.Authorization = `Bearer ${token}`
+  const customer = customerStore.get()
+  if (customer && path.startsWith('/api/customer')) headers.Authorization = `Bearer ${customer.token}`
 
   const res = await fetch(API_BASE + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
 
   if (res.status === 401 && path.startsWith('/api/admin')) {
     tokenStore.clear()
     window.location.assign('/admin/login')
+  }
+  if (res.status === 401 && path.startsWith('/api/customer')) {
+    customerStore.clear()   // session expired → UI asks for the OTP again
   }
   if (!res.ok) {
     // Backend returns RFC 9457 ProblemDetail

@@ -11,6 +11,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.Instant;
+import java.util.List;
 
 @RestController
 public class BookingController {
@@ -21,23 +22,28 @@ public class BookingController {
         this.service = service;
     }
 
-    // ---------- public ----------
-    @PostMapping("/api/public/bookings")
+    // ---------- customer (OTP-verified phone; JWT subject = phone) ----------
+    @PostMapping("/api/customer/bookings")
     @ResponseStatus(HttpStatus.CREATED)
-    public BookingCreatedResponse create(@Valid @RequestBody CreateBookingRequest req, HttpServletRequest http) {
-        return service.create(req, clientIp(http));
+    public BookingCreatedResponse create(@Valid @RequestBody CreateBookingRequest req, @AuthenticationPrincipal Jwt jwt,
+                                         HttpServletRequest http) {
+        return service.create(req, jwt.getSubject(), clientIp(http));
     }
 
-    /** POST (not GET) so the phone number never lands in URLs / access logs. */
-    @PostMapping("/api/public/bookings/track")
-    public TrackingResponse track(@Valid @RequestBody TrackRequest req) {
-        return service.track(req);
+    @GetMapping("/api/customer/bookings")
+    public List<BookingSummary> myBookings(@AuthenticationPrincipal Jwt jwt) {
+        return service.myBookings(jwt.getSubject());
     }
 
-    @PostMapping("/api/public/bookings/cancel")
+    @PostMapping("/api/customer/bookings/track")
+    public TrackingResponse track(@Valid @RequestBody TrackRequest req, @AuthenticationPrincipal Jwt jwt) {
+        return service.track(req, jwt.getSubject());
+    }
+
+    @PostMapping("/api/customer/bookings/cancel")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void cancelByCustomer(@Valid @RequestBody CustomerCancelRequest req) {
-        service.cancelByCustomer(req);
+    public void cancelByCustomer(@Valid @RequestBody CustomerCancelRequest req, @AuthenticationPrincipal Jwt jwt) {
+        service.cancelByCustomer(req, jwt.getSubject());
     }
 
     // ---------- admin ----------

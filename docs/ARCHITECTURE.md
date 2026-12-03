@@ -224,8 +224,8 @@ Full DDL: `backend/src/main/resources/db/migration/V1__init_schema.sql`.
    This holds even under concurrent requests or across several API instances, where an application-level check
    alone would have a race. The service also runs a pre-check (`vehicleBusy`) so it can return a friendly message.
    The constraint is the final guarantee and is mapped to HTTP 409.
-2. **Customers are identified by phone, with no password.** This matches how rural customers work today. Tracking
-   needs *code + phone*. A wrong code and a wrong phone return the same 404, so no booking data leaks.
+2. **Customers are identified by phone, with no password.** This matches how rural customers work today. The phone
+   is verified by OTP (see §9), and tracking needs the verified phone plus the booking code. A wrong code and a wrong phone return the same 404, so no booking data leaks.
 3. **Duplicate bKash TrxIDs are rejected** by a partial unique index: `UNIQUE (method, transaction_id) WHERE transaction_id IS NOT NULL`.
 4. **Money is `NUMERIC(10,2)`** and `BigDecimal`, never floating point. **Times are `timestamptz`** stored in UTC and shown in `Asia/Dhaka`.
 5. **CHECK constraints** mirror the enums and business rules (`estimated_end_at > scheduled_at`, cash needs no TrxID, and so on).
@@ -262,12 +262,18 @@ sequenceDiagram
   participant DB as Postgres
   participant S as SMS (async)
 
+  C->>W: enter phone
+  W->>A: POST /api/public/otp/request
+  A-->>W: {bypass: true, codeLength: 4}
+  C->>W: enter last 4 digits of phone (BYPASS mode)
+  W->>A: POST /api/public/otp/verify
+  A-->>W: customer JWT (subject = phone)
   C->>W: fill form
   W->>A: POST /api/public/fare-estimate (debounced)
   A->>R: pricingRules cache hit
   A-->>W: breakdown + total
   C->>W: Confirm
-  W->>A: POST /api/public/bookings
+  W->>A: POST /api/customer/bookings (Bearer customer JWT)
   A->>R: INCR rate-limit keys (phone, IP)
   A->>DB: upsert customer, insert booking + history (1 tx)
   A-->>W: 201 {bookingCode AYN-XXXXXX, fare, bKash no.}
@@ -299,10 +305,13 @@ All errors are **RFC 9457 `application/problem+json`**: `{status, title, detail,
 | GET | `/api/public/pricing` | – | Pricing per vehicle type (cached) |
 | GET | `/api/public/info` | – | bKash / WhatsApp numbers |
 | POST | `/api/public/fare-estimate` | – | `{vehicleType, distanceKm, labourCount}` → breakdown |
-| POST | `/api/public/bookings` | – | Create booking (rate-limited) |
-| POST | `/api/public/bookings/track` | – | `{bookingCode, phone}` → status, timeline, driver, payments |
-| POST | `/api/public/bookings/cancel` | – | Customer cancel (PENDING/CONFIRMED only) |
-| POST | `/api/public/payments` | – | Submit bKash/Nagad TrxID |
+| POST | `/api/public/otp/request` | – | `{phone}` → `{bypass, codeLength, expiresInSeconds}` (rate-limited) |
+| POST | `/api/public/otp/verify` | – | `{phone, code}` → customer session JWT (15 min) |
+| POST | `/api/customer/bookings` | Customer | Create booking for the verified phone (rate-limited) |
+| GET | `/api/customer/bookings` | Customer | My last 20 bookings |
+| POST | `/api/customer/bookings/track` | Customer | `{bookingCode}` → status, timeline, driver, payments |
+| POST | `/api/customer/bookings/cancel` | Customer | Cancel (PENDING/CONFIRMED only) |
+| POST | `/api/customer/payments` | Customer | Submit bKash/Nagad TrxID |
 | POST | `/api/auth/login` | – | `{phone, password}` → JWT (rate-limited) |
 | GET | `/api/admin/dashboard` | JWT | Stats + upcoming trips |
 | GET | `/api/admin/bookings?status&vehicleType&from&to&q&page&size` | JWT | Search / paginate |
@@ -321,7 +330,13 @@ Interactive docs: `http://localhost:8080/swagger-ui.html`.
 
 ## 9. Security
 - **Admin auth:** BCrypt passwords; a 12-hour HS256 JWT with `roles` claim (`OWNER`/`MANAGER`) mapped to `ROLE_*`; stateless, CSRF off (no cookies).
-- **Customer data:** only reachable with *code + phone*. Track and cancel use POST so phone numbers never appear in URLs or access logs.
+- **Customer OTP:** customers verify their phone first (`/api/public/otp/*`) and get a 15-minute JWT with role `CUSTOMER`
+  and subject = phone. Every `/api/customer/**` call uses the phone from that token, so nobody can book or track with
+  someone else's number. Codes live in Redis for 2 minutes, allow 5 wrong attempts and are single-use. Both times are
+  configurable (`OTP_CODE_TTL`, `OTP_SESSION_TTL`).
+  - **`OTP_MODE=BYPASS` (current, no SMS gateway yet):** the code is the **last `OTP_BYPASS_DIGITS` (4) digits of the
+    phone number**. The UI tells the customer this, and the backend logs a warning at startup.
+  - **`OTP_MODE=SMS`:** a random 6-digit code is sent through `SmsGateway`. Switch to it once a real gateway is implemented.
 - **Abuse:** Redis rate limits on booking and login; Bean Validation with a BD phone regex.
 - **Proxy:** Nginx *overwrites* `X-Forwarded-For`, so clients cannot spoof their IP to dodge the rate limit.
 - **Ops:** non-root container user; secrets via env vars; change `JWT_SECRET` and `ADMIN_PASSWORD` before going live.
@@ -350,7 +365,7 @@ flowchart LR
 
 ### Roadmap ideas
 - Real SMS gateway implementation of `SmsGateway` (≈ ৳0.25–0.35/SMS in Bangladesh).
-- OTP login for customers, plus "My bookings" history.
+- Real SMS gateway → set `OTP_MODE=SMS` (OTP flow and "My bookings" already exist).
 - Distance auto-calculation with a maps API (Google Distance Matrix or Barikoi, a BD-local alternative).
 - Driver PWA: accept trip, start/complete, live GPS location.
 - bKash Tokenized Checkout for automatic payment confirmation.

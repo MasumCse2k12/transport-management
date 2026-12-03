@@ -1,6 +1,5 @@
 package com.ayontransport.booking;
 
-import com.ayontransport.common.Validation;
 import com.ayontransport.payment.PaymentDtos.PaymentResponse;
 import com.ayontransport.pricing.VehicleType;
 import jakarta.validation.constraints.*;
@@ -15,7 +14,6 @@ public final class BookingDtos {
     // ---------- requests ----------
     public record CreateBookingRequest(
             @NotBlank @Size(max = 120) String customerName,
-            @NotBlank @Pattern(regexp = Validation.BD_PHONE, message = Validation.BD_PHONE_MSG) String phone,
             @NotNull VehicleType vehicleType,
             @NotBlank @Size(max = 300) String pickupAddress,
             @NotBlank @Size(max = 300) String dropAddress,
@@ -29,11 +27,10 @@ public final class BookingDtos {
         }
     }
 
-    public record TrackRequest(@NotBlank String bookingCode,
-                               @NotBlank @Pattern(regexp = Validation.BD_PHONE, message = Validation.BD_PHONE_MSG) String phone) {}
+    // Customer requests carry no phone: it comes from the OTP-verified session (JWT subject)
+    public record TrackRequest(@NotBlank String bookingCode) {}
 
-    public record CustomerCancelRequest(@NotBlank String bookingCode, @NotBlank String phone,
-                                        @Size(max = 300) String reason) {}
+    public record CustomerCancelRequest(@NotBlank String bookingCode, @Size(max = 300) String reason) {}
 
     public record ConfirmRequest(@PositiveOrZero BigDecimal finalFare, @Size(max = 300) String note) {}
 

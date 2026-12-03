@@ -70,9 +70,9 @@ public class BookingService {
 
     @CacheEvict(value = AsyncCacheConfig.DASHBOARD_CACHE, allEntries = true)
     @Transactional
-    public BookingCreatedResponse create(CreateBookingRequest req, String clientIp) {
+    public BookingCreatedResponse create(CreateBookingRequest req, String phone, String clientIp) {
         int limit = props.rateLimit().bookingsPerHour();
-        rateLimiter.check("booking:phone:" + req.phone(), limit, Duration.ofHours(1));
+        rateLimiter.check("booking:phone:" + phone, limit, Duration.ofHours(1));
         rateLimiter.check("booking:ip:" + clientIp, limit * 3, Duration.ofHours(1));
 
         Instant now = Instant.now();
@@ -83,9 +83,9 @@ public class BookingService {
             throw new AppException.BadRequest("Bookings can be made up to 60 days in advance");
         }
 
-        Customer customer = customers.findByPhone(req.phone())
+        Customer customer = customers.findByPhone(phone)
                 .map(c -> { c.rename(req.customerName().trim()); return c; })
-                .orElseGet(() -> customers.save(new Customer(req.customerName().trim(), req.phone())));
+                .orElseGet(() -> customers.save(new Customer(req.customerName().trim(), phone)));
 
         var fare = fareCalculator.estimate(pricingService.forType(req.vehicleType()), req.estimatedKm(), req.labourCount());
         Instant end = req.scheduledAt().plus(fareCalculator.estimatedDuration(req.estimatedKm()));
@@ -101,8 +101,13 @@ public class BookingService {
     }
 
     @Transactional(readOnly = true)
-    public TrackingResponse track(TrackRequest req) {
-        var b = findForCustomer(req.bookingCode(), req.phone());
+    public List<BookingSummary> myBookings(String phone) {
+        return bookings.findTop20ByCustomerPhoneOrderByScheduledAtDesc(phone).stream().map(BookingSummary::from).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public TrackingResponse track(TrackRequest req, String phone) {
+        var b = findForCustomer(req.bookingCode(), phone);
         var payments = paymentService.forBooking(b.getId());
         boolean showDriver = b.getStatus() == BookingStatus.ASSIGNED || b.getStatus() == BookingStatus.IN_PROGRESS;
         return new TrackingResponse(b.getBookingCode(), b.getStatus(), b.getVehicleType(), b.getPickupAddress(),
@@ -115,8 +120,8 @@ public class BookingService {
 
     @CacheEvict(value = AsyncCacheConfig.DASHBOARD_CACHE, allEntries = true)
     @Transactional
-    public void cancelByCustomer(CustomerCancelRequest req) {
-        var b = findForCustomer(req.bookingCode(), req.phone());
+    public void cancelByCustomer(CustomerCancelRequest req, String phone) {
+        var b = findForCustomer(req.bookingCode(), phone);
         if (!b.getStatus().isCustomerCancellable()) {
             throw new AppException.Conflict("This booking can no longer be cancelled online. Please call us.");
         }

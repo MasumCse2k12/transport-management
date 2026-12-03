@@ -47,6 +47,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/public/**", "/api/auth/login", "/error").permitAll()
                 .requestMatchers("/actuator/health", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                 .requestMatchers("/api/admin/**").hasAnyRole("OWNER", "MANAGER")
+                .requestMatchers("/api/customer/**").hasRole("CUSTOMER")   // OTP-verified phone session
                 .anyRequest().authenticated())
             .oauth2ResourceServer(o -> o.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthConverter())));
         return http.build();

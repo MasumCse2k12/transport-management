@@ -18,10 +18,10 @@ public class PaymentController {
         this.service = service;
     }
 
-    @PostMapping("/api/public/payments")
+    @PostMapping("/api/customer/payments")
     @ResponseStatus(HttpStatus.CREATED)
-    public PaymentResponse submit(@Valid @RequestBody SubmitMobilePaymentRequest req) {
-        return service.submitMobile(req);
+    public PaymentResponse submit(@Valid @RequestBody SubmitMobilePaymentRequest req, @AuthenticationPrincipal Jwt jwt) {
+        return service.submitMobile(req, jwt.getSubject());
     }
 
     @GetMapping("/api/admin/payments/pending")

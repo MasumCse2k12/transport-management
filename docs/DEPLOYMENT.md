@@ -21,7 +21,8 @@ PostgreSQL and Redis are your own installations on the server, and the backend r
 | `Jenkinsfile` | Pipeline: Checkout → Backend tests → Build images (parallel) → Push → Deploy |
 | `docker-compose.prod.yml` | Backend + frontend only (host network, images by tag, Swagger off) |
 | `deploy/deploy.sh` | Runs on the server: pull → up → firewall → health check → **auto-rollback** |
-| `deploy/.env.example` | Documents the variables Jenkins writes to `/opt/ayon-transport/.env` |
+| `deploy/envget.sh` | Reads a single value from the env file (used by the pipeline) |
+| `ayon_transport.env.example` | Template of the env file you upload to Jenkins |
 
 ---
 
@@ -31,41 +32,37 @@ PostgreSQL and Redis are your own installations on the server, and the backend r
 equivalent store is **Jenkins Credentials** (Manage Jenkins → Credentials → System → Global → *Add Credentials*).
 Credentials are encrypted at rest and masked (`****`) in build logs.
 
-Create these credentials with these exact IDs:
+Create these **3 credentials** with these exact IDs:
 
-| Credential ID | Kind | Example / how to create |
+| Credential ID | Kind | What to upload / enter |
 |---|---|---|
-| `ayon-deploy-host` | Secret text | `203.0.113.10` (server IP or hostname) |
+| **`ayon-transport-env`** | **Secret file** | Your `ayon_transport.env` (DB, Redis, JWT, admin, ports, IP, registry, `VITE_*`) |
 | `ayon-deploy-ssh` | SSH Username with private key | Username `deploy` + private key (see §2) |
-| `ayon-frontend-port` | Secret text | `80` (public website port) |
-| `ayon-backend-port` | Secret text | `8080` (public API port) |
-| `ayon-db-port` | Secret text | `5432` (port of your installed PostgreSQL) |
-| `ayon-db-user` | Secret text | `ayon_app` (same as in `deploy/sql/create_database.sql`) |
-| `ayon-db-password` | Secret text | Password of your installed PostgreSQL user |
-| `ayon-redis-password` | Secret text | `requirepass` of your installed Redis (set one; Jenkins secrets can't be empty) |
-| `ayon-jwt-secret` | Secret text | `openssl rand -hex 32` (≥ 32 chars) |
-| `ayon-admin-password` | Secret text | Owner's first login password |
 | `ghcr-credentials` | Username with password | GitHub username + **Personal Access Token** with `write:packages`, `read:packages` |
 
-> Use letters and digits only (`openssl rand -hex …`). The pipeline rejects secrets containing `'` or `$`, because those
-> break `.env` and Spring property parsing.
->
-> Because ports are stored as secrets (as requested), Jenkins masks those numbers everywhere in the log. For example,
-> every `80` becomes `****`. If that gets annoying, turn the port credentials into pipeline parameters instead.
+How to add the secret file: *Manage Jenkins → Credentials → System → Global credentials → Add Credentials* →
+Kind **Secret file** → *File*: choose `ayon_transport.env` → *ID*: `ayon-transport-env` → Create.
+To change a setting later, edit your local file and use *Update* on the same credential to upload it again.
 
-**Pipeline parameters** (non-secret, set on *Build with Parameters*):
+What the pipeline does with the file:
+- **Checkout:** reads `REGISTRY` (image names) and `VITE_*` (frontend build args).
+- **Deploy:** checks that the required keys exist and that `JWT_SECRET` has at least 32 characters. It SSHes to
+  `DEPLOY_HOST` (or `SERVER_IP` if that's empty) and installs the file on the server as `/opt/ayon-transport/.env`
+  (mode 600), with `IMAGE_TAG` set to the build being deployed.
+- The file's contents are never printed to the build log.
+
+Required keys: `DB_HOST DB_PORT DB_NAME DB_USER DB_PASSWORD REDIS_HOST REDIS_PORT JWT_SECRET ADMIN_PASSWORD FRONTEND_PORT BACKEND_PORT`
+plus `REGISTRY` and `SERVER_IP` (or `DEPLOY_HOST`). See `ayon_transport.env.example`.
+
+> Generate secrets with `openssl rand -hex 32` (letters and digits). A `$` in a value would be read as a variable by
+> Docker Compose.
+
+**Pipeline parameters** (*Build with Parameters*):
 
 | Parameter | Default | Meaning |
 |---|---|---|
-| `REGISTRY` | `ghcr.io/your-github-user` | **Change this.** Must be lowercase |
-| `PUBLIC_URL` | `http://your-server-ip` | Site URL, used for CORS |
-| `DB_HOST` / `DB_NAME` | `localhost` / `ayon_transport` | Installed PostgreSQL |
-| `REDIS_HOST` / `REDIS_PORT` | `localhost` / `6379` | Installed Redis |
-| `BACKEND_BIND_ADDR` | `0.0.0.0` | `127.0.0.1` keeps the API reachable only via the website's `/api` proxy |
-| `APP_DIR` | `/opt/ayon-transport` | Install directory on the server |
 | `DEPLOY` | `true` | Untick to only test and build |
-
-Change the defaults in the `parameters {}` block of the `Jenkinsfile` so webhook-triggered builds use your values.
+| `APP_DIR` | `/opt/ayon-transport` | Install directory on the server |
 
 ---
 
@@ -157,7 +154,7 @@ You can also re-run an older Jenkins build.
 
 ## 5. Gotchas
 - **Changing the DB password.** Change it in PostgreSQL first (`sudo -u postgres psql -c "ALTER USER ayon_app PASSWORD 'new';"`),
-  then update the `ayon-db-password` credential and redeploy.
+  then update `DB_PASSWORD` in `ayon_transport.env`, re-upload it to the `ayon-transport-env` credential and redeploy.
 - **Host networking is Linux-only.** That's fine for an Ubuntu server; on macOS/Windows run the backend with `./gradlew bootRun`.
 - **`ayon-admin-password`** is used only when the first owner account is created on an empty DB.
 - **HTTPS.** Put Caddy or nginx with certbot in front on 443 (or Cloudflare). After that, set `FRONTEND_PORT` to an internal
