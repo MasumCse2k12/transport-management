@@ -1,0 +1,64 @@
+spring:
+  application:
+    name: ayon-transport-api
+  threads:
+    virtual:
+      enabled: true          # Java 21+ virtual threads serve every request (Java 25 removes pinning on synchronized)
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:ayon_transport}}
+    username: ${DB_USER:ayon}
+    password: ${DB_PASSWORD:ayon}
+    hikari:
+      maximum-pool-size: 20
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate     # Flyway owns the schema
+    properties:
+      hibernate:
+        jdbc.time_zone: UTC
+  flyway:
+    enabled: true
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+  cache:
+    type: redis
+    redis:
+      time-to-live: 10m
+      key-prefix: "ayon:cache:"
+
+app:
+  jwt:
+    secret: ${JWT_SECRET:change-me-to-a-long-random-secret-at-least-32-bytes!!}
+    ttl: ${JWT_TTL:12h}
+  admin:
+    bootstrap-phone: ${ADMIN_PHONE:01949308449}
+    bootstrap-password: ${ADMIN_PASSWORD:admin12345}
+    bootstrap-name: ${ADMIN_NAME:Raju Adhikari}
+  cors:
+    allowed-origins: ${CORS_ORIGINS:http://localhost:5173}
+  business:
+    bkash-number: ${BKASH_NUMBER:01730038838}
+    whatsapp-number: ${WHATSAPP_NUMBER:01949308449}
+  rate-limit:
+    bookings-per-hour: ${BOOKINGS_PER_HOUR:5}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+server:
+  port: ${SERVER_PORT:${BACKEND_PORT:8080}}
+  address: ${SERVER_ADDRESS:${BACKEND_BIND_ADDR:0.0.0.0}}
+
+springdoc:
+  api-docs:
+    enabled: ${SWAGGER_ENABLED:true}
+  swagger-ui:
+    enabled: ${SWAGGER_ENABLED:true}
+    path: /swagger-ui.html

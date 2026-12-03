@@ -1,0 +1,16 @@
+# ---------- Environment / secrets (never commit) ----------
+ayon_transport.env
+*.env
+.env
+.env.*
+# keep the documented template
+!deploy/.env.example
+
+# ---------- Deploy runtime state ----------
+.last_successful_tag
+
+# ---------- OS / editors ----------
+.DS_Store
+.idea/
+.vscode/
+*.iml

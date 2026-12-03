@@ -1,0 +1,17 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Hind Siliguri", ui-sans-serif, system-ui, sans-serif;
+  --color-brand-50: #ecf7f7;
+  --color-brand-100: #cfeceb;
+  --color-brand-500: #12757d;
+  --color-brand-600: #0e5f66;
+  --color-brand-700: #0b4f55;
+  --color-brand-900: #06302f;
+  --color-accent-500: #e3262f;
+  --color-accent-600: #c81e27;
+  --color-leaf-400: #a3cf3c;
+}
+
+html { -webkit-tap-highlight-color: transparent; }
+body { @apply bg-slate-50 text-slate-800 antialiased; }
